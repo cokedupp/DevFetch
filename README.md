@@ -3,27 +3,26 @@
 
 **A Roblox platform information API for Luau developers.**
 
-DevFetch provides a simple interface for retrieving Roblox platform information through a reusable Luau module and Node.js proxy.
+DevFetch is a reusable Roblox Luau library backed by a lightweight Node.js proxy. It provides a simple interface for retrieving publicly available Roblox platform information.
 
 ## Features
 
 - User profile lookup
+- Username lookup
 - Experience information
 - Group information
 - User avatar thumbnails
 - Experience icons
-- Request caching
-- Cache expiration
-- Bounded cache storage
+- Input validation
+- Response caching
 - Request rate limiting
 - Optional API key authentication
-- Input validation
-- Error handling
+- Consistent error responses
 
 ## Requirements
 
 - Roblox Studio
-- Node.js 20+
+- Node.js 20 or newer
 - HTTP requests enabled in your Roblox experience
 - A publicly accessible HTTPS proxy for published games
 
@@ -36,7 +35,7 @@ git clone https://github.com/cokedupp/DevFetch.git
 cd DevFetch
 ```
 
-### 2. Install proxy dependencies
+### 2. Install the proxy
 
 ```bash
 cd proxy
@@ -45,17 +44,15 @@ npm install
 
 ### 3. Configure environment variables
 
-Set the following environment variables on your proxy host:
+Configure these variables on your hosting provider:
 
 ```env
 PORT=3000
-DEVFETCH_API_KEY=your-secret-key
+DEVFETCH_API_KEY=your_secret_key
 RATE_LIMIT=120
 ```
 
 The API key is optional.
-
-For local development, you can set environment variables in your terminal or use your hosting provider's environment configuration.
 
 ### 4. Start the proxy
 
@@ -63,11 +60,11 @@ For local development, you can set environment variables in your terminal or use
 npm start
 ```
 
-The server will run on port 3000 by default.
+The server runs on port 3000 by default.
 
 ### 5. Install the Roblox module
 
-Create this structure in Roblox Studio:
+Create the following structure in Roblox Studio:
 
 ```text
 ServerScriptService
@@ -94,17 +91,17 @@ local DevFetch = require(
 
 DevFetch.Configure({
     BaseURL = "https://your-proxy-domain.com",
-    APIKey = "your-secret-key"
+    APIKey = "your_secret_key"
 })
 ```
 
-If API key authentication is disabled on the proxy, omit `APIKey`.
+Keep the module and API key server-side.
 
-Keep the module and credentials server-side.
+Enable HTTP requests in your Roblox experience settings.
 
 ## Quick Start
 
-### Get a user
+### Get a user by ID
 
 ```lua
 local user, err = DevFetch.GetUser(1)
@@ -112,6 +109,22 @@ local user, err = DevFetch.GetUser(1)
 if user then
     print(user.name)
     print(user.displayName)
+    print(user.id)
+else
+    warn(err)
+end
+```
+
+### Get a user by username
+
+```lua
+local user, err =
+    DevFetch.GetUserByUsername("Roblox")
+
+if user then
+    print("User ID:", user.id)
+    print("Username:", user.name)
+    print("Display name:", user.displayName)
 else
     warn(err)
 end
@@ -174,47 +187,48 @@ end
 
 | Method | Description |
 |---|---|
-| `GetUser(userId)` | Retrieves user information |
+| `GetUser(userId)` | Retrieves a user by ID |
+| `GetUserByUsername(username)` | Retrieves a user by username |
 | `GetGame(universeId)` | Retrieves experience information |
 | `GetGroup(groupId)` | Retrieves group information |
 | `GetUserThumbnail(userId)` | Retrieves a user headshot |
 | `GetGameIcon(universeId)` | Retrieves an experience icon |
 
-## Configuration
+## Proxy Endpoints
 
-```lua
-DevFetch.Configure({
-    BaseURL = "https://your-proxy-domain.com",
-    APIKey = "your-secret-key"
-})
-```
-
-`BaseURL` is required before making requests.
-
-`APIKey` is optional when authentication is disabled on the proxy.
+| Endpoint | Method | Description |
+|---|---|---|
+| `/` | GET | Health check |
+| `/v1/users/:id` | GET | User information |
+| `/v1/users/username/:username` | GET | Username lookup |
+| `/v1/games/:id` | GET | Experience information |
+| `/v1/groups/:id` | GET | Group information |
+| `/v1/thumbnails/users/:id` | GET | User thumbnail |
+| `/v1/thumbnails/games/:id` | GET | Game icon |
 
 ## Return Values
 
-Every request returns two values.
-
-Successful request:
+All Luau methods return two values:
 
 ```lua
 data, nil
 ```
 
-Failed request:
+On success, or:
 
 ```lua
 nil, error
 ```
 
-Common errors:
+On failure.
+
+### Common errors
 
 | Error | Meaning |
 |---|---|
 | `INVALID_ID` | Invalid Roblox ID |
-| `NOT_CONFIGURED` | BaseURL has not been configured |
+| `INVALID_USERNAME` | Invalid username |
+| `NOT_CONFIGURED` | BaseURL not configured |
 | `UNAUTHORIZED` | Invalid API key |
 | `RATE_LIMITED` | Proxy rate limit exceeded |
 | `NOT_FOUND` | Resource not found |
@@ -223,50 +237,53 @@ Common errors:
 | `INVALID_JSON` | Invalid proxy response |
 | `REQUEST_FAILED` | HTTP request failed |
 
-## Proxy Endpoints
+## Configuration
 
-| Endpoint | Description |
-|---|---|
-| `/` | Proxy health check |
-| `/v1/users/:id` | User information |
-| `/v1/games/:id` | Experience information |
-| `/v1/groups/:id` | Group information |
-| `/v1/thumbnails/users/:id` | User thumbnail |
-| `/v1/thumbnails/games/:id` | Game icon |
+```lua
+DevFetch.Configure({
+    BaseURL = "https://your-proxy-domain.com",
+    APIKey = "your_secret_key"
+})
+```
 
-## Proxy Configuration
+`BaseURL` is required before making requests.
+
+`APIKey` is optional when authentication is disabled on the proxy.
+
+## Proxy Environment Variables
 
 | Variable | Default | Description |
 |---|---|---|
 | `PORT` | `3000` | Server port |
 | `DEVFETCH_API_KEY` | Empty | Optional authentication |
 | `RATE_LIMIT` | `120` | Requests per minute per identity |
-| `TRUST_PROXY` | Disabled | Trusted reverse proxy configuration |
+| `TRUST_PROXY_HOPS` | `0` | Number of trusted reverse proxy hops |
 
 ## Security
 
-- Use HTTPS for production.
+- Use HTTPS in production.
 - Never expose API keys in LocalScripts.
-- Never commit secrets to GitHub.
-- Keep the proxy restricted to predefined endpoints.
-- Configure trusted proxies correctly when hosting behind a reverse proxy.
-- Use shared storage if deploying multiple proxy instances.
-- Respect Roblox API rate limits and terms.
+- Never commit real secrets to GitHub.
+- Keep DevFetch server-side.
+- Do not expose arbitrary URL forwarding.
+- Configure trusted proxies carefully.
+- Use shared storage for multi-instance deployments.
+- Respect Roblox API limits and platform rules.
 
 ## Limitations
 
-- Roblox API availability may change.
+- Roblox API availability and rate limits may change.
 - Some resources may be private or inaccessible.
 - Thumbnail generation may not be immediately complete.
-- Published experiences need an accessible proxy.
-- The included cache and rate limiter are in-memory and single-process.
-- The current API uses synchronous Luau requests.
+- The proxy must be publicly accessible to published games.
+- Cache and rate limiter storage are currently in-memory.
+- The current Luau API uses synchronous requests.
 
 ## Contributing
 
-Contributions are welcome!
+Contributions, bug reports, and feature requests are welcome!
 
-1. Fork the repository.
+1. Fork this repository.
 2. Create a feature branch.
 3. Make your changes.
 4. Test your changes.
