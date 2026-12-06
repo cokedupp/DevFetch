@@ -1,7 +1,7 @@
 
 {
   "name": "devfetch-proxy",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "private": true,
   "description": "Roblox platform information API proxy for DevFetch",
   "main": "server.js",
