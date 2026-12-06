@@ -2,7 +2,7 @@
 --[[
     DevFetch
     Roblox Platform Information API
-    Version: 1.0.1
+    Version: 1.1.0
 ]]
 
 local HttpService = game:GetService("HttpService")
@@ -13,6 +13,10 @@ local Config = {
     BaseURL = nil,
     APIKey = "",
 }
+
+-- ------------------------------------
+-- Validation
+-- ------------------------------------
 
 local function validateId(id)
     if type(id) == "number" then
@@ -33,6 +37,28 @@ local function validateId(id)
 
     return nil, "INVALID_ID"
 end
+
+local function validateUsername(username)
+    if type(username) ~= "string" then
+        return nil, "INVALID_USERNAME"
+    end
+
+    username = username:match("^%s*(.-)%s*$")
+
+    if #username < 3 or #username > 20 then
+        return nil, "INVALID_USERNAME"
+    end
+
+    if not username:match("^[%w_]+$") then
+        return nil, "INVALID_USERNAME"
+    end
+
+    return username
+end
+
+-- ------------------------------------
+-- HTTP Request
+-- ------------------------------------
 
 local function request(path)
     if not Config.BaseURL then
@@ -90,10 +116,15 @@ local function request(path)
     return data.data, nil
 end
 
+-- ------------------------------------
 -- Configuration
+-- ------------------------------------
 
 function DevFetch.Configure(options)
-    assert(type(options) == "table", "Expected configuration table")
+    assert(
+        type(options) == "table",
+        "Expected configuration table"
+    )
 
     if options.BaseURL ~= nil then
         assert(
@@ -121,7 +152,9 @@ function DevFetch.Configure(options)
     end
 end
 
+-- ------------------------------------
 -- Users
+-- ------------------------------------
 
 function DevFetch.GetUser(userId)
     local id, err = validateId(userId)
@@ -133,7 +166,23 @@ function DevFetch.GetUser(userId)
     return request("/v1/users/" .. id)
 end
 
+function DevFetch.GetUserByUsername(username)
+    local validated, err = validateUsername(username)
+
+    if not validated then
+        return nil, err
+    end
+
+    local encodedUsername = HttpService:UrlEncode(validated)
+
+    return request(
+        "/v1/users/username/" .. encodedUsername
+    )
+end
+
+-- ------------------------------------
 -- Games
+-- ------------------------------------
 
 function DevFetch.GetGame(universeId)
     local id, err = validateId(universeId)
@@ -145,7 +194,9 @@ function DevFetch.GetGame(universeId)
     return request("/v1/games/" .. id)
 end
 
+-- ------------------------------------
 -- Groups
+-- ------------------------------------
 
 function DevFetch.GetGroup(groupId)
     local id, err = validateId(groupId)
@@ -157,7 +208,9 @@ function DevFetch.GetGroup(groupId)
     return request("/v1/groups/" .. id)
 end
 
+-- ------------------------------------
 -- Thumbnails
+-- ------------------------------------
 
 function DevFetch.GetUserThumbnail(userId)
     local id, err = validateId(userId)
