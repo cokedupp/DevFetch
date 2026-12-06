@@ -2,7 +2,7 @@
 --[[
     DevFetch
     Roblox Platform Information API
-    Version: 1.0.0
+    Version: 1.0.1
 ]]
 
 local HttpService = game:GetService("HttpService")
@@ -10,21 +10,35 @@ local HttpService = game:GetService("HttpService")
 local DevFetch = {}
 
 local Config = {
-    BaseURL = "http://localhost:3000",
+    BaseURL = nil,
     APIKey = "",
 }
 
 local function validateId(id)
-    local number = tonumber(id)
+    if type(id) == "number" then
+        if id <= 0 or id % 1 ~= 0 then
+            return nil, "INVALID_ID"
+        end
 
-    if not number or number <= 0 or number % 1 ~= 0 then
-        return nil, "INVALID_ID"
+        return string.format("%.0f", id)
     end
 
-    return tostring(number)
+    if type(id) == "string" then
+        if not id:match("^%d+$") or tonumber(id) <= 0 then
+            return nil, "INVALID_ID"
+        end
+
+        return id
+    end
+
+    return nil, "INVALID_ID"
 end
 
 local function request(path)
+    if not Config.BaseURL then
+        return nil, "NOT_CONFIGURED"
+    end
+
     local headers = {
         ["Content-Type"] = "application/json",
     }
@@ -46,15 +60,27 @@ local function request(path)
     end
 
     if not response.Success then
-        return nil, "HTTP_ERROR: " .. tostring(response.StatusCode)
+        local decoded, body = pcall(function()
+            return HttpService:JSONDecode(response.Body)
+        end)
+
+        if decoded and type(body) == "table" and body.error then
+            return nil, body.error
+        end
+
+        return nil, "HTTP_ERROR_" .. tostring(response.StatusCode)
     end
 
-    local decodedSuccess, data = pcall(function()
+    local decoded, data = pcall(function()
         return HttpService:JSONDecode(response.Body)
     end)
 
-    if not decodedSuccess then
+    if not decoded then
         return nil, "INVALID_JSON"
+    end
+
+    if type(data) ~= "table" then
+        return nil, "INVALID_RESPONSE"
     end
 
     if not data.success then
@@ -64,20 +90,42 @@ local function request(path)
     return data.data, nil
 end
 
+-- Configuration
+
 function DevFetch.Configure(options)
     assert(type(options) == "table", "Expected configuration table")
 
-    if options.BaseURL then
-        Config.BaseURL = options.BaseURL:gsub("/+$", "")
+    if options.BaseURL ~= nil then
+        assert(
+            type(options.BaseURL) == "string",
+            "BaseURL must be a string"
+        )
+
+        local url = options.BaseURL:gsub("/+$", "")
+
+        assert(
+            url:match("^https?://[^%s]+$"),
+            "BaseURL must be a valid HTTP or HTTPS URL"
+        )
+
+        Config.BaseURL = url
     end
 
-    if options.APIKey then
+    if options.APIKey ~= nil then
+        assert(
+            type(options.APIKey) == "string",
+            "APIKey must be a string"
+        )
+
         Config.APIKey = options.APIKey
     end
 end
 
+-- Users
+
 function DevFetch.GetUser(userId)
     local id, err = validateId(userId)
+
     if not id then
         return nil, err
     end
@@ -85,8 +133,11 @@ function DevFetch.GetUser(userId)
     return request("/v1/users/" .. id)
 end
 
+-- Games
+
 function DevFetch.GetGame(universeId)
     local id, err = validateId(universeId)
+
     if not id then
         return nil, err
     end
@@ -94,8 +145,11 @@ function DevFetch.GetGame(universeId)
     return request("/v1/games/" .. id)
 end
 
+-- Groups
+
 function DevFetch.GetGroup(groupId)
     local id, err = validateId(groupId)
+
     if not id then
         return nil, err
     end
@@ -103,8 +157,11 @@ function DevFetch.GetGroup(groupId)
     return request("/v1/groups/" .. id)
 end
 
+-- Thumbnails
+
 function DevFetch.GetUserThumbnail(userId)
     local id, err = validateId(userId)
+
     if not id then
         return nil, err
     end
@@ -114,6 +171,7 @@ end
 
 function DevFetch.GetGameIcon(universeId)
     local id, err = validateId(universeId)
+
     if not id then
         return nil, err
     end
