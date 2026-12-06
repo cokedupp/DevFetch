@@ -18,16 +18,18 @@ const cache = new Map();
 const requests = new Map();
 
 app.disable("x-powered-by");
+app.use(express.json({ limit: "10kb" }));
 
-// Only configure this when your hosting provider uses a
-// trusted reverse proxy. Do not blindly trust forwarded IPs.
-if (process.env.TRUST_PROXY) {
-    app.set("trust proxy", process.env.TRUST_PROXY);
+// Trust only the configured number of reverse-proxy hops.
+const TRUST_PROXY_HOPS = Number(process.env.TRUST_PROXY_HOPS) || 0;
+
+if (TRUST_PROXY_HOPS > 0) {
+    app.set("trust proxy", TRUST_PROXY_HOPS);
 }
 
-// -------------------------
+// ------------------------------------
 // Cache
-// -------------------------
+// ------------------------------------
 
 function pruneCache() {
     const now = Date.now();
@@ -75,9 +77,9 @@ function cacheSet(key, data) {
     });
 }
 
-// -------------------------
+// ------------------------------------
 // Rate Limiting
-// -------------------------
+// ------------------------------------
 
 let requestCounter = 0;
 
@@ -138,9 +140,9 @@ function rateLimit(req, res, next) {
     next();
 }
 
-// -------------------------
+// ------------------------------------
 // Authentication
-// -------------------------
+// ------------------------------------
 
 function authenticate(req, res, next) {
     if (!API_KEY) return next();
@@ -164,11 +166,14 @@ function authenticate(req, res, next) {
     next();
 }
 
-// Health check is intentionally public.
+// ------------------------------------
+// Health Check
+// ------------------------------------
+
 app.get("/", (req, res) => {
     res.json({
         name: "DevFetch",
-        version: "1.0.1",
+        version: "1.1.0",
         status: "online"
     });
 });
@@ -176,23 +181,35 @@ app.get("/", (req, res) => {
 app.use(authenticate);
 app.use(rateLimit);
 
-// -------------------------
-// Utilities
-// -------------------------
-
-function validId(id) {
-    return /^\d+$/.test(id) && Number(id) > 0;
-}
+// ------------------------------------
+// Validation
+// ------------------------------------
 
 function validateId(id) {
-    if (!validId(id)) {
-        const error = new Error("INVALID_ID");
-        throw error;
+    if (!/^\d+$/.test(id) || Number(id) <= 0) {
+        throw new Error("INVALID_ID");
     }
 }
 
-async function fetchRoblox(url) {
-    const cached = cacheGet(url);
+function validateUsername(username) {
+    if (
+        typeof username !== "string" ||
+        username.length < 3 ||
+        username.length > 20 ||
+        !/^[a-zA-Z0-9_]+$/.test(username)
+    ) {
+        throw new Error("INVALID_USERNAME");
+    }
+}
+
+// ------------------------------------
+// Roblox API Requests
+// ------------------------------------
+
+async function fetchRoblox(url, options = {}) {
+    const cacheKey = options.cacheKey || url;
+
+    const cached = cacheGet(cacheKey);
 
     if (cached !== null) {
         return cached;
@@ -202,14 +219,21 @@ async function fetchRoblox(url) {
 
     try {
         response = await fetch(url, {
+            method: options.method || "GET",
             headers: {
-                "User-Agent": "DevFetch/1.0.1"
+                "Content-Type": "application/json",
+                "User-Agent": "DevFetch/1.1.0"
             },
+            body: options.body
+                ? JSON.stringify(options.body)
+                : undefined,
             signal: AbortSignal.timeout(8000)
         });
     } catch (error) {
-        if (error.name === "TimeoutError" ||
-            error.name === "AbortError") {
+        if (
+            error.name === "TimeoutError" ||
+            error.name === "AbortError"
+        ) {
             throw new Error("UPSTREAM_TIMEOUT");
         }
 
@@ -240,14 +264,14 @@ async function fetchRoblox(url) {
         throw new Error("UPSTREAM_INVALID_JSON");
     }
 
-    cacheSet(url, data);
+    cacheSet(cacheKey, data);
 
     return data;
 }
 
-// -------------------------
+// ------------------------------------
 // Route Handler
-// -------------------------
+// ------------------------------------
 
 function route(path, handler) {
     app.get(path, async (req, res) => {
@@ -263,6 +287,7 @@ function route(path, handler) {
 
             const status = {
                 INVALID_ID: 400,
+                INVALID_USERNAME: 400,
                 NOT_FOUND: 404,
                 UPSTREAM_TIMEOUT: 504,
                 UPSTREAM_RATE_LIMITED: 502,
@@ -284,12 +309,13 @@ function route(path, handler) {
     });
 }
 
-// -------------------------
-// User Endpoint
-// -------------------------
+// ------------------------------------
+// Users
+// ------------------------------------
 
 route("/v1/users/:id", async (req) => {
     const { id } = req.params;
+
     validateId(id);
 
     return fetchRoblox(
@@ -297,12 +323,38 @@ route("/v1/users/:id", async (req) => {
     );
 });
 
-// -------------------------
-// Game Endpoint
-// -------------------------
+// Find user by username
+route("/v1/users/username/:username", async (req) => {
+    const username = req.params.username;
+
+    validateUsername(username);
+
+    const result = await fetchRoblox(
+        "https://users.roblox.com/v1/usernames/users",
+        {
+            method: "POST",
+            body: {
+                usernames: [username],
+                excludeBannedUsers: true
+            },
+            cacheKey: `username:${username.toLowerCase()}`
+        }
+    );
+
+    if (!result.data || !result.data[0]) {
+        throw new Error("NOT_FOUND");
+    }
+
+    return result.data[0];
+});
+
+// ------------------------------------
+// Games
+// ------------------------------------
 
 route("/v1/games/:id", async (req) => {
     const { id } = req.params;
+
     validateId(id);
 
     const result = await fetchRoblox(
@@ -316,12 +368,13 @@ route("/v1/games/:id", async (req) => {
     return result.data[0];
 });
 
-// -------------------------
-// Group Endpoint
-// -------------------------
+// ------------------------------------
+// Groups
+// ------------------------------------
 
 route("/v1/groups/:id", async (req) => {
     const { id } = req.params;
+
     validateId(id);
 
     return fetchRoblox(
@@ -329,12 +382,13 @@ route("/v1/groups/:id", async (req) => {
     );
 });
 
-// -------------------------
+// ------------------------------------
 // User Thumbnail
-// -------------------------
+// ------------------------------------
 
 route("/v1/thumbnails/users/:id", async (req) => {
     const { id } = req.params;
+
     validateId(id);
 
     const result = await fetchRoblox(
@@ -348,12 +402,13 @@ route("/v1/thumbnails/users/:id", async (req) => {
     return result.data[0];
 });
 
-// -------------------------
+// ------------------------------------
 // Game Icon
-// -------------------------
+// ------------------------------------
 
 route("/v1/thumbnails/games/:id", async (req) => {
     const { id } = req.params;
+
     validateId(id);
 
     const result = await fetchRoblox(
@@ -367,11 +422,11 @@ route("/v1/thumbnails/games/:id", async (req) => {
     return result.data[0];
 });
 
-// -------------------------
+// ------------------------------------
 // Start Server
-// -------------------------
+// ------------------------------------
 
 app.listen(PORT, () => {
     console.log(`[DevFetch] Running on port ${PORT}`);
-    console.log(`[DevFetch] Version 1.0.1`);
+    console.log("[DevFetch] Version 1.1.0");
 });
